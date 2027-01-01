@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>사진 크기 줄이기</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f3f5f4; --surface: #fff; --text: #17211d; --muted: #59665f;
+    --line: #cfd7d3; --accent: #0b6b4f; --on-accent: #fff; --tint: #e3f0ea; --error: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121715; --surface: #1b2220; --text: #e8eeeb; --muted: #9daaa4;
+      --line: #36413c; --accent: #6fd0ac; --on-accent: #0b231a; --tint: #1d332a; --error: #ffb4ab;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); line-height: 1.6; word-break: keep-all;
+    font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 20px 80px; }
+  h1 { margin: 0 0 4px; font-size: 1.9rem; line-height: 1.3; letter-spacing: -.02em; }
+  p { margin: 0; }
+  .muted { color: var(--muted); font-size: .92rem; }
+  #drop {
+    display: block; margin: 28px 0 12px; padding: 52px 20px; text-align: center; cursor: pointer;
+    background: var(--surface); border: 2px dashed var(--line); border-radius: 12px;
+  }
+  #drop strong { display: block; font-size: 1.15rem; }
+  #drop:hover, .dragging #drop { border-color: var(--accent); background: var(--tint); }
+  #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #file:focus-visible + #drop, button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  #bar {
+    position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    margin-top: 24px; padding: 12px 0; background: var(--bg);
+  }
+  #status { flex: 1 1 220px; font-variant-numeric: tabular-nums; }
+  button {
+    font: inherit; font-weight: 600; min-height: 44px; padding: 8px 18px; cursor: pointer;
+    color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 8px;
+  }
+  #download { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+  li img, .blank { flex: none; width: 64px; height: 64px; object-fit: cover; border-radius: 6px; background: var(--line); }
+  .info { flex: 1; min-width: 0; }
+  .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .detail { font-variant-numeric: tabular-nums; }
+  .error { color: var(--error); }
+  li a { flex: none; padding: 10px 4px; color: var(--accent); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>사진 크기 줄이기</h1>
+  <p class="muted">가로 1200픽셀로 줄입니다. 세로는 비율에 맞춰 함께 줄어듭니다.</p>
+
+  <input type="file" id="file" accept="image/*,.heic,.heif" multiple>
+  <label id="drop" for="file">
+    <strong>사진을 여기에 끌어다 놓으세요</strong>
+    <span class="muted">또는 눌러서 선택하기 (여러 장 가능)</span>
+  </label>
+  <p class="muted">사진은 서버로 전송되지 않고 이 브라우저 안에서만 처리됩니다. 가로가 1200픽셀 이하인 사진은 원본 그대로 둡니다.</p>
+
+  <div id="bar" hidden>
+    <p id="status" role="status"></p>
+    <button type="button" id="clear">모두 지우기</button>
+    <button type="button" id="download" disabled>모두 내려받기 (ZIP)</button>
+  </div>
+  <ul id="list"></ul>
+</main>
+
+<script>
+const TARGET_WIDTH = 1200;
+const QUALITY = 0.85; // JPEG·WebP 저장 품질 (0~1)
+
+const $ = id => document.getElementById(id);
+const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+let items = [];
+let running = false;
+
+const formatSize = n => n < 1024 * 1024
+  ? Math.max(1, Math.round(n / 1024)) + 'KB'
+  : (n / 1024 / 1024).toFixed(1) + 'MB';
+
+/* ---------- 이미지 줄이기 ---------- */
+async function resize(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (!w || !h) throw new Error('크기를 알 수 없는 이미지');
+    if (w <= TARGET_WIDTH) return { blob: file, w, h, newW: w, newH: h };
+
+    const canvas = document.createElement('canvas');
+    canvas.width = TARGET_WIDTH;
+    canvas.height = Math.max(1, Math.round(h * TARGET_WIDTH / w));
+    const ctx = canvas.getContext('2d');
+    // 투명할 수 있는 형식은 PNG·WebP로, 나머지는 JPEG로 저장
+    const type = EXT[file.type] ? file.type
+      : /gif|svg|avif/.test(file.type) ? 'image/png' : 'image/jpeg';
+    if (type === 'image/jpeg') {
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(done => canvas.toBlob(done, type, QUALITY));
+    if (!blob) throw new Error('저장 실패');
+    return { blob, w, h, newW: canvas.width, newH: canvas.height };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// 형식이 바뀐 경우 확장자를 맞추고, 같은 이름이 있으면 번호를 붙임
+function outputName(file, blob) {
+  let name = file.name.normalize('NFC').replace(/[\\/:*?"<>|]/g, '_');
+  const ext = EXT[blob.type];
+  if (blob !== file && ext && !(ext === 'jpg' ? /\.jpe?g$/i : new RegExp('\\.' + ext + '$', 'i')).test(name)) {
+    name = name.replace(/\.[^.]*$/, '') + '.' + ext;
+  }
+  const used = new Set(items.filter(i => i.name).map(i => i.name.toLowerCase()));
+  const [, base, suffix] = name.match(/^(.*?)(\.[^.]*)?$/);
+  for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base} (${n})${suffix || ''}`;
+  return name;
+}
+
+/* ---------- 목록과 처리 순서 ---------- */
+function addFiles(files) {
+  for (const file of files) {
+    const row = document.createElement('li');
+    row.innerHTML = '<div class="blank"></div><div class="info"><div class="name"></div><div class="detail muted">대기 중</div></div>';
+    row.querySelector('.name').textContent = file.name;
+    $('list').append(row);
+    items.push({ file, row, state: 'wait' });
+  }
+  update();
+  run();
+}
+
+async function run() {
+  if (running) return;
+  running = true;
+  let item;
+  // 메모리를 아끼기 위해 한 장씩 처리
+  while ((item = items.find(i => i.state === 'wait'))) {
+    const detail = item.row.querySelector('.detail');
+    detail.textContent = '줄이는 중…';
+    try {
+      const r = await resize(item.file);
+      if (!items.includes(item)) continue; // 처리 중에 목록을 지운 경우
+      item.name = outputName(item.file, r.blob);
+      item.blob = r.blob;
+      item.url = URL.createObjectURL(r.blob);
+      item.state = 'done';
+      detail.textContent = r.blob === item.file
+        ? `${r.w}×${r.h}, ${formatSize(r.blob.size)} (원본 유지)`
+        : `${r.w}×${r.h} → ${r.newW}×${r.newH}, ${formatSize(item.file.size)} → ${formatSize(r.blob.size)}`;
+      const img = document.createElement('img');
+      img.src = item.url;
+      img.alt = '';
+      item.row.querySelector('.blank').replaceWith(img);
+      const link = document.createElement('a');
+      link.href = item.url;
+      link.download = item.name;
+      link.textContent = '내려받기';
+      link.setAttribute('aria-label', item.name + ' 내려받기');
+      item.row.querySelector('.name').textContent = item.name;
+      item.row.append(link);
+    } catch (e) {
+      item.state = 'error';
+      detail.classList.add('error');
+      detail.textContent = '이 브라우저에서 열 수 없는 파일입니다. JPG나 PNG로 바꿔서 올려 주세요.';
+    }
+    update();
+  }
+  running = false;
+  update();
+}
+
+function update() {
+  const done = items.filter(i => i.state === 'done');
+  const failed = items.filter(i => i.state === 'error').length;
+  const waiting = items.length - done.length - failed;
+  $('bar').hidden = !items.length;
+  $('download').disabled = waiting > 0 || !done.length;
+  $('status').textContent = waiting
+    ? `${items.length}장 중 ${items.length - waiting}장 처리됨`
+    : `${done.length}장 준비됨` + (failed ? `, ${failed}개 실패` : '');
+}
+
+/* ---------- ZIP 만들기 (이미지는 이미 압축되어 있어 묶기만 함) ---------- */
+const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
+  for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1;
+  return n;
+});
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+// [바이트 수, 값] 목록을 리틀 엔디언으로 기록
+function pack(fields) {
+  const view = new DataView(new ArrayBuffer(fields.reduce((sum, f) => sum + f[0], 0)));
+  let pos = 0;
+  for (const [size, value] of fields) {
+    size === 2 ? view.setUint16(pos, value, true) : view.setUint32(pos, value, true);
+    pos += size;
+  }
+  return view.buffer;
+}
+async function makeZip(entries) {
+  const d = new Date();
+  const time = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1;
+  const date = (d.getFullYear() - 1980) << 9 | (d.getMonth() + 1) << 5 | d.getDate();
+  const body = [], central = [];
+  let offset = 0, centralSize = 0;
+  for (const { name, blob } of entries) {
+    const nameBytes = new TextEncoder().encode(name);
+    const crc = crc32(new Uint8Array(await blob.arrayBuffer()));
+    // 0x0800: 파일 이름이 UTF-8 (한글 이름 보존)
+    const common = [[2, 20], [2, 0x0800], [2, 0], [2, time], [2, date],
+      [4, crc], [4, blob.size], [4, blob.size], [2, nameBytes.length], [2, 0]];
+    body.push(pack([[4, 0x04034b50], ...common]), nameBytes, blob);
+    central.push(pack([[4, 0x02014b50], [2, 20], ...common,
+      [2, 0], [2, 0], [2, 0], [4, 0], [4, offset]]), nameBytes);
+    offset += 30 + nameBytes.length + blob.size;
+    centralSize += 46 + nameBytes.length;
+  }
+  const end = pack([[4, 0x06054b50], [2, 0], [2, 0], [2, entries.length], [2, entries.length],
+    [4, centralSize], [4, offset], [2, 0]]);
+  return new Blob([...body, ...central, end], { type: 'application/zip' });
+}
+
+/* ---------- 화면 조작 ---------- */
+$('file').addEventListener('change', e => {
+  addFiles([...e.target.files]);
+  e.target.value = ''; // 같은 파일을 다시 선택할 수 있게
+});
+
+$('clear').addEventListener('click', () => {
+  items.forEach(i => i.url && URL.revokeObjectURL(i.url));
+  items = [];
+  $('list').replaceChildren();
+  update();
+});
+
+$('download').addEventListener('click', async () => {
+  const button = $('download');
+  button.disabled = true;
+  try {
+    const url = URL.createObjectURL(await makeZip(items.filter(i => i.state === 'done')));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'resized-photos.zip';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    update();
+  } catch (e) {
+    update();
+    $('status').textContent = 'ZIP을 만들지 못했습니다. 사진 수를 줄여서 다시 해 보세요.';
+  }
+});
+
+// 페이지 어디에 놓아도 받음
+let dragDepth = 0;
+const dragging = on => document.body.classList.toggle('dragging', on);
+addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; dragging(true); });
+addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; dragging(false); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault();
+  dragDepth = 0;
+  dragging(false);
+  if (e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]);
+});
+</script>
+</body>
+</html>
