@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>영진닷컴 AI 활용 세미나</title>
+<meta name="description" content="실무에 바로 쓰는 AI 도구 완전 정복 · 2027년 1월 29일(금) 오후 2시 · 무료 세미나">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+    background: #eef1f8;
+    color: #1c2333;
+    line-height: 1.6;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .page { max-width: 640px; margin: 0 auto; background: #fff; min-height: 100vh; }
+  .dday {
+    background: #111a3a;
+    color: #fff;
+    text-align: center;
+    padding: 28px 20px 24px;
+  }
+  .dday-label { font-size: 0.95rem; color: #b9c3e6; }
+  .dday-count {
+    font-size: clamp(3.5rem, 20vw, 6rem);
+    font-weight: 800;
+    line-height: 1.15;
+    color: #ffd54a;
+    font-variant-numeric: tabular-nums;
+  }
+  header {
+    background: linear-gradient(135deg, #2f55d4, #6a3fd0);
+    color: #fff;
+    text-align: center;
+    padding: 36px 20px 40px;
+  }
+  .badge {
+    display: inline-block;
+    background: #fff;
+    color: #2f3fb0;
+    font-weight: 700;
+    font-size: 0.85rem;
+    padding: 4px 14px;
+    border-radius: 999px;
+    margin-bottom: 16px;
+  }
+  h1 { font-size: clamp(1.6rem, 7vw, 2.3rem); line-height: 1.35; }
+  .subtitle { margin-top: 10px; font-size: clamp(1rem, 4.2vw, 1.2rem); opacity: 0.92; }
+  main { padding: 28px 20px 40px; }
+  h2 { font-size: 1.15rem; margin-bottom: 14px; }
+  .info { list-style: none; }
+  .info li {
+    display: flex;
+    gap: 14px;
+    padding: 16px;
+    border: 1px solid #e1e5f2;
+    border-radius: 14px;
+    margin-bottom: 10px;
+  }
+  .icon { font-size: 1.4rem; line-height: 1.5; }
+  .key { font-size: 0.85rem; color: #5d6785; font-weight: 700; }
+  .value { font-size: 1.05rem; }
+  footer { text-align: center; font-size: 0.85rem; color: #6b7390; padding: 0 20px 28px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <section class="dday" aria-label="행사까지 남은 날짜">
+    <p class="dday-label" id="dday-label">행사일</p>
+    <p class="dday-count" id="dday-count">1.29</p>
+  </section>
+
+  <header>
+    <span class="badge">무료 세미나</span>
+    <h1>영진닷컴 AI 활용 세미나</h1>
+    <p class="subtitle">실무에 바로 쓰는 AI 도구 완전 정복</p>
+  </header>
+
+  <main>
+    <h2>행사 안내</h2>
+    <ul class="info">
+      <li>
+        <span class="icon" aria-hidden="true">📅</span>
+        <div>
+          <p class="key">일시</p>
+          <p class="value"><time datetime="2027-01-29T14:00+09:00">2027년 1월 29일(금)<br>오후 2시 ~ 5시</time></p>
+        </div>
+      </li>
+      <li>
+        <span class="icon" aria-hidden="true">📍</span>
+        <div>
+          <p class="key">장소</p>
+          <p class="value">서울 영등포구 영진빌딩 3층 세미나실</p>
+        </div>
+      </li>
+      <li>
+        <span class="icon" aria-hidden="true">👥</span>
+        <div>
+          <p class="key">대상</p>
+          <p class="value">AI 도구를 업무에 활용하고 싶은 직장인 누구나</p>
+        </div>
+      </li>
+      <li>
+        <span class="icon" aria-hidden="true">🎟️</span>
+        <div>
+          <p class="key">참가비</p>
+          <p class="value">무료</p>
+        </div>
+      </li>
+    </ul>
+  </main>
+
+  <footer>영진닷컴 AI 활용 세미나</footer>
+</div>
+
+<script>
+(function () {
+  // 방문자의 시간대와 관계없이 한국 날짜를 기준으로 계산
+  var DAY = 24 * 60 * 60 * 1000;
+  var eventDay = Date.UTC(2027, 0, 29);
+
+  function update() {
+    var kst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+    var today = Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate());
+    var diff = Math.round((eventDay - today) / DAY);
+    var label = document.getElementById('dday-label');
+    var count = document.getElementById('dday-count');
+
+    if (diff > 0) {
+      label.textContent = '세미나까지';
+      count.textContent = 'D-' + diff;
+    } else if (diff === 0) {
+      label.textContent = '오늘 오후 2시에 만나요';
+      count.textContent = 'D-DAY';
+    } else {
+      label.textContent = '행사가 종료되었습니다';
+      count.textContent = '종료';
+    }
+  }
+
+  update();
+  setInterval(update, 60 * 1000); // 자정이 지나면 자동 갱신
+})();
+</script>
+</body>
+</html>
