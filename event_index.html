@@ -30,6 +30,12 @@
     color: #ffd54a;
     font-variant-numeric: tabular-nums;
   }
+  .countdown {
+    margin-top: 10px;
+    font-size: clamp(1.15rem, 6vw, 1.7rem);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
   header {
     background: linear-gradient(135deg, #2f55d4, #6a3fd0);
     color: #fff;
@@ -71,6 +77,7 @@
   <section class="dday" aria-label="행사까지 남은 날짜">
     <p class="dday-label" id="dday-label">행사일</p>
     <p class="dday-count" id="dday-count">1.29</p>
+    <p class="countdown" id="countdown" role="timer">1월 29일 오후 2시 시작</p>
   </section>
 
   <header>
@@ -121,6 +128,24 @@
   // 방문자의 시간대와 관계없이 한국 날짜를 기준으로 계산
   var DAY = 24 * 60 * 60 * 1000;
   var eventDay = Date.UTC(2027, 0, 29);
+  var startTime = Date.parse('2027-01-29T14:00:00+09:00');
+  var endTime = Date.parse('2027-01-29T17:00:00+09:00');
+
+  function updateCountdown() {
+    var el = document.getElementById('countdown');
+    var now = Date.now();
+    if (now >= endTime) {
+      el.textContent = '참여해 주셔서 감사합니다';
+    } else if (now >= startTime) {
+      el.textContent = '지금 세미나가 진행 중입니다';
+    } else {
+      var sec = Math.ceil((startTime - now) / 1000);
+      el.textContent = Math.floor(sec / 86400) + '일 ' +
+        Math.floor(sec % 86400 / 3600) + '시간 ' +
+        Math.floor(sec % 3600 / 60) + '분 ' +
+        (sec % 60) + '초';
+    }
+  }
 
   function update() {
     var kst = new Date(Date.now() + 9 * 60 * 60 * 1000);
@@ -129,20 +154,21 @@
     var label = document.getElementById('dday-label');
     var count = document.getElementById('dday-count');
 
-    if (diff > 0) {
+    if (Date.now() >= endTime) {
+      label.textContent = '행사가 종료되었습니다';
+      count.textContent = '종료';
+    } else if (diff > 0) {
       label.textContent = '세미나까지';
       count.textContent = 'D-' + diff;
     } else if (diff === 0) {
-      label.textContent = '오늘 오후 2시에 만나요';
+      label.textContent = Date.now() < startTime ? '오늘 오후 2시에 만나요' : '오늘 세미나가 열립니다';
       count.textContent = 'D-DAY';
-    } else {
-      label.textContent = '행사가 종료되었습니다';
-      count.textContent = '종료';
     }
+    updateCountdown();
   }
 
   update();
-  setInterval(update, 60 * 1000); // 자정이 지나면 자동 갱신
+  setInterval(update, 1000); // 1초마다 갱신
 })();
 </script>
 </body>
