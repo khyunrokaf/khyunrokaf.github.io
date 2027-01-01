@@ -59,6 +59,7 @@
     <div class="fields">
       <label>킬로그램 (kg)<input data-unit="kg" inputmode="decimal" value="1"></label>
       <label>파운드 (lb)<input data-unit="lb" inputmode="decimal"></label>
+      <label>온스 (oz)<input data-unit="oz" inputmode="decimal"></label>
     </div>
     <p class="error" role="status"></p>
   </section>
@@ -79,7 +80,7 @@
 const scale = k => ({ toBase: v => v * k, fromBase: v => v / k });
 const UNITS = {
   cm: scale(1), m: scale(100), in: scale(2.54),
-  kg: scale(1), lb: scale(0.45359237),
+  kg: scale(1), lb: scale(0.45359237), oz: scale(0.45359237 / 16),
   c: scale(1),
   f: { toBase: v => (v - 32) * 5 / 9, fromBase: v => v * 9 / 5 + 32 },
 };
