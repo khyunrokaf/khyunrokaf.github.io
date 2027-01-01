@@ -6,7 +6,9 @@
 """
 
 import json
+import re
 import sys
+import urllib.parse
 import urllib.request
 import webbrowser
 import xml.etree.ElementTree as ET
@@ -28,6 +30,8 @@ PAGE = """<!doctype html>
   body { font-family: system-ui, sans-serif; max-width: 960px; margin: 32px auto; padding: 0 16px; color: #222; }
   header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   h1 { font-size: 22px; margin: 0; flex: 1; }
+  form { display: flex; gap: 8px; margin: 16px 0 0; }
+  input { flex: 1; min-width: 0; font-size: 15px; padding: 8px 10px; border: 1px solid #ccc; border-radius: 6px; }
   button { font-size: 15px; padding: 8px 18px; border: 0; border-radius: 6px; background: #0a8f3c; color: #fff; cursor: pointer; }
   button:disabled { background: #999; cursor: wait; }
   #status { color: #666; font-size: 14px; min-height: 20px; }
@@ -44,8 +48,11 @@ PAGE = """<!doctype html>
 <body>
 <header>
   <h1>TechCrunch 최신기사</h1>
-  <button id="refresh">새로 수집</button>
 </header>
+<form id="search">
+  <input id="keyword" type="search" placeholder="키워드 (예: AI, Apple). 비워 두면 전체" aria-label="키워드">
+  <button id="refresh">새로 수집</button>
+</form>
 <p id="status">[새로 수집] 버튼을 눌러 주세요.</p>
 <table>
   <thead><tr><th>#</th><th>제목</th><th>작성자</th><th>게시 시각</th></tr></thead>
@@ -55,6 +62,8 @@ PAGE = """<!doctype html>
 const button = document.getElementById("refresh");
 const statusLine = document.getElementById("status");
 const rows = document.getElementById("rows");
+const form = document.getElementById("search");
+const input = document.getElementById("keyword");
 
 function cell(tr, text, cls) {
   const td = document.createElement("td");
@@ -64,12 +73,15 @@ function cell(tr, text, cls) {
   return td;
 }
 
-button.addEventListener("click", async () => {
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();  // 버튼 클릭과 Enter 키 모두 여기로 온다
+  if (button.disabled) return;
+  const keyword = input.value.trim();
   button.disabled = true;
   statusLine.className = "";
   statusLine.textContent = "수집 중...";
   try {
-    const res = await fetch("/api/articles", { cache: "no-store" });
+    const res = await fetch("/api/articles?q=" + encodeURIComponent(keyword), { cache: "no-store" });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
     rows.replaceChildren();
@@ -86,7 +98,10 @@ button.addEventListener("click", async () => {
       cell(tr, article.published ? new Date(article.published).toLocaleString("ko-KR") : "", "date");
       rows.appendChild(tr);
     });
-    statusLine.textContent = `${data.articles.length}개 수집 완료 (${new Date().toLocaleTimeString("ko-KR")})`;
+    const summary = keyword
+      ? `'${keyword}' 검색 결과 ${data.articles.length}건 (최신 ${data.total}개 중)`
+      : `${data.total}개 수집 완료`;
+    statusLine.textContent = `${summary} · ${new Date().toLocaleTimeString("ko-KR")}`;
   } catch (err) {
     statusLine.className = "error";
     statusLine.textContent = "수집 실패: " + err.message + (rows.children.length ? " (아래는 이전 결과)" : "");
@@ -149,13 +164,28 @@ def collect(limit=LIMIT):
     return articles[:limit]
 
 
+def filter_by_keyword(articles, keyword):
+    """제목에 keyword가 단어로 들어간 기사만. 대소문자 무시, 영어 복수형(s, es) 허용."""
+    keyword = keyword.strip()
+    if not keyword:
+        return articles
+    # 영문·숫자만 경계로 보므로 "AI"는 "said"에 걸리지 않고, 한글 키워드도 동작한다.
+    pattern = re.compile(
+        rf"(?<![a-z0-9]){re.escape(keyword)}(?:e?s)?(?![a-z0-9])", re.IGNORECASE)
+    return [a for a in articles if pattern.search(a["title"])]
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/":
+        url = urllib.parse.urlsplit(self.path)
+        if url.path == "/":
             self.reply(200, "text/html; charset=utf-8", PAGE.encode("utf-8"))
-        elif self.path == "/api/articles":
+        elif url.path == "/api/articles":
             try:
-                status, data = 200, {"articles": collect()}
+                keyword = urllib.parse.parse_qs(url.query).get("q", [""])[0]
+                articles = collect()
+                status, data = 200, {"articles": filter_by_keyword(articles, keyword),
+                                     "total": len(articles)}
             except Exception as error:
                 status, data = 502, {"error": str(error)}
             body = json.dumps(data, ensure_ascii=False).encode("utf-8")
